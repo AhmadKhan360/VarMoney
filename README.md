@@ -95,26 +95,6 @@ VarMoney is a Progressive Web App.
 - Uninstalling the app or clearing browser data deletes your data. Use **Settings > Copy backup** first.
 - Changing the web address (for example renaming the repository) also changes where the data is stored. Restore from a backup if that happens.
 
-## Project structure
-
-```text
-VarMoney/
-├── index.html             # The whole app: UI, formula engine, storage
-├── manifest.webmanifest   # Install metadata
-├── sw.js                  # Offline support
-├── icon.svg               # App icon (vector)
-├── icon-192.png           # App icon
-├── icon-512.png           # App icon
-└── README.md
-```
-
-## Hosting and updating (GitHub Pages)
-
-1. Create a public repository named `VarMoney` and upload the files above.
-2. Open **Settings > Pages**, choose **Deploy from a branch**, branch `main`, folder `/ (root)`, and save.
-3. To update, upload the new file with the same name (**Add file > Upload files**). Wait a couple of minutes, open the app online once, and close it fully.
-4. If something breaks, use the commit history to revert to an earlier version.
-
 ## Tech notes
 
 - Plain HTML, CSS and JavaScript in a single file, with no build step and no dependencies. Sound effects are synthesized with the Web Audio API, so there are no audio files.
@@ -135,4 +115,4 @@ Ideas and bug reports are welcome. Open an issue and describe what you expected 
 
 ## License
 
-No license has been chosen yet. Add one (for example MIT) if you want others to reuse the code.
+No license has been chosen yet.
