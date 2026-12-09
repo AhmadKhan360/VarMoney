@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>VarMoney</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1b6b4a"><link rel="icon" href="icon.svg"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#f6faf7;--sf:#e9f1ec;--ct:#d5e8dc;--tx:#171d19;--mut:#55625a;--pr:#1b6b4a;--on:#fff;--er:#b3261e;--ln:#c4d0c8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101512;--sf:#1a211d;--ct:#243b2e;--tx:#e1e9e3;--mut:#9fb0a5;--pr:#7fd9a8;--on:#003822;--er:#f2b8b5;--ln:#35423a}}
+:root[data-theme="dark"]{--bg:#101512;--sf:#1a211d;--ct:#243b2e;--tx:#e1e9e3;--mut:#9fb0a5;--pr:#7fd9a8;--on:#003822;--er:#f2b8b5;--ln:#35423a}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--tx);font:15px/1.4 Figtree,system-ui,sans-serif;padding-bottom:84px}
+header{display:flex;align-items:center;gap:8px;padding:14px 16px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
+header h1{font-size:22px;margin:0;flex:1;font-weight:700}
+button,select,input,textarea{font:inherit;color:var(--tx)}
+button{border:0;border-radius:20px;padding:8px 16px;background:var(--ct);cursor:pointer}
+button.p{background:var(--pr);color:var(--on)}button.x{padding:0 6px;background:none;color:var(--mut)}button:disabled{opacity:.4}
+input,select,textarea{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:9px 12px;min-width:0}
+main{padding:0 16px;max-width:900px;margin:auto}
+.card{background:var(--sf);border-radius:20px;padding:14px 16px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.big{font-size:24px;font-weight:700;margin-top:4px;overflow-wrap:anywhere}.mut{color:var(--mut);font-size:13px}.err{color:var(--er)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.row>input,.row>select{flex:1 1 110px}
+.sc{overflow-x:auto;border-radius:16px;background:var(--sf)}table{border-collapse:collapse;min-width:100%}
+th,td{padding:10px 14px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--ln)}td.t{font-weight:700;border:0}
+.tag{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--ct)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--sf);padding:8px 4px calc(8px + env(safe-area-inset-bottom,0px));z-index:6}
+nav button{flex:1;background:none;border-radius:16px;padding:10px 2px;font-size:13px;color:var(--mut)}nav button.on{background:var(--ct);color:var(--tx);font-weight:700}
+#toast{position:fixed;left:16px;right:16px;bottom:90px;background:var(--tx);color:var(--bg);padding:12px 16px;border-radius:14px;z-index:9}
+nav svg{display:block;margin:0 auto 2px}textarea{width:100%;min-height:160px;font-family:monospace;font-size:12px}
+</style></head><body>
+<header><h1 id="ttl">Variables</h1><button onclick="undo()" id="bu">Undo</button><button onclick="redoF()" id="br">Redo</button></header>
+<main id="app"></main><div id="toast" hidden></div>
+<nav id="nav"></nav>
+<script>
+const CUR=['BDT','USD','EUR','GBP','JPY','INR'];
+const newWS=n=>({id:uid(),name:n,vars:[],cols:[],dash:[],rates:{},cur:'USD'});let R,S,hist=[],fut=[],tab='dash',selV='',msg='',pd='';const cur=()=>R.ws.find(w=>w.id===R.active)||R.ws[0];function setR(o){R=o;S=cur()}
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=id=>document.getElementById(id);
+/* ---------- storage (IndexedDB) ---------- */
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('vars-money',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function save(){try{const d=await idb();d.transaction('kv','readwrite').objectStore('kv').put(JSON.stringify(R),'s')}catch(e){msg='Storage unavailable: changes will not persist.';render()}}
+async function load(){try{const d=await idb();return await new Promise(ok=>{const q=d.transaction('kv').objectStore('kv').get('s');q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)})}catch(e){return null}}
+function migrate(o){if(o.vars){o={v:2,theme:'system',active:'w1',ws:[{id:'w1',name:'Personal Finance',vars:o.vars,cols:o.cols||[],dash:o.dash||[],cur:o.cur||'USD'}]}}o.v=2;o.theme=o.theme||'system';if(!o.ws||!o.ws.length){const w=newWS('Personal Finance');o.ws=[w];o.active=w.id}o.ws.forEach(w=>{w.vars=w.vars||[];w.cols=w.cols||[];w.dash=w.dash||[];w.cur=w.cur||'USD';w.rates=w.rates||{}});if(!o.ws.some(w=>w.id===o.active))o.active=o.ws[0].id;return o}
+/* ---------- formula engine (no eval) ---------- */
+function parse(s){const t=[],re=/\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z_]\w*)|(<=|>=|<>|!=|.))/y;let m;
+ while(re.lastIndex<s.length&&(m=re.exec(s))){if(m[1]!==undefined)t.push({k:'n',v:+m[1]});else if(m[2])t.push({k:'i',v:m[2]});else t.push({k:'o',v:m[3]})}
+ let i=0;const isO=v=>t[i]&&t[i].k==='o'&&t[i].v===v,nx=()=>t[i++];
+ const opnd=k=>k&&(k.k==='n'||k.k==='i'||(k.k==='o'&&k.v==='('));
+ const CMP=['<','>','=','<=','>=','<>','!='];
+ function cmp(){let l=add();while(t[i]&&t[i].k==='o'&&CMP.includes(t[i].v)){const o=nx().v;l={b:o,l,r:add()}}return l}
+ function add(){let l=mul();while(isO('+')||isO('-')){const o=nx().v;l={b:o,l,r:mul()}}return l}
+ function mul(){let l=un();while(isO('*')||isO('/')||(isO('%')&&opnd(t[i+1]))){const o=nx().v;l={b:o,l,r:un()}}return l}
+ function un(){if(isO('-')){i++;return{u:1,a:un()}}if(isO('+')){i++;return un()}return po()}
+ function po(){let a=pr();while(isO('%')&&!opnd(t[i+1])){i++;a={p:1,a}}return a}
+ function pr(){const k=nx();if(!k)throw Error('Formula ended unexpectedly');
+  if(k.k==='n')return{n:k.v};
+  if(k.k==='i'){if(isO('(')){i++;const args=[];if(!isO(')')){for(;;){args.push(cmp());if(isO(',')){i++;continue}break}}
+   if(!isO(')'))throw Error('Missing )');i++;return{f:k.v.toUpperCase(),a:args}}return{id:k.v}}
+  if(k.v==='('){const e=cmp();if(!isO(')'))throw Error('Missing )');i++;return e}
+  throw Error('Unexpected "'+k.v+'"')}
+ const r=cmp();if(i<t.length)throw Error('Unexpected "'+t[i].v+'"');return r}
+const sum=v=>v.reduce((x,y)=>x+y,0);
+const FN={SUM:sum,AVERAGE:v=>v.length?sum(v)/v.length:0,MIN:v=>Math.min(...v),MAX:v=>Math.max(...v),COUNT:v=>v.length,ABS:v=>Math.abs(v[0]),
+ ROUND:v=>{const m=10**(v[1]||0);return Math.round(v[0]*m)/m},AND:v=>+v.every(Boolean),OR:v=>+v.some(Boolean)};
+function ev(a,L){if('n' in a)return a.n;if(a.id)return L(a.id);if(a.u)return -ev(a.a,L);if(a.p)return ev(a.a,L)/100;
+ if(a.b){const x=ev(a.l,L),y=ev(a.r,L);switch(a.b){case'+':return x+y;case'-':return x-y;case'*':return x*y;
+  case'/':if(y===0)throw Error('Division by zero');return x/y;case'%':if(y===0)throw Error('Modulo by zero');return x%y;
+  case'<':return+(x<y);case'>':return+(x>y);case'=':return+(x===y);case'<=':return+(x<=y);case'>=':return+(x>=y);default:return+(x!==y)}}
+ if(a.f==='IF'){if(a.a.length<2)throw Error('IF needs a condition and a value');return ev(a.a[0],L)?ev(a.a[1],L):a.a[2]?ev(a.a[2],L):0}
+ const F=FN[a.f];if(!F)throw Error('Unknown function: '+a.f);return F(a.a.map(x=>ev(x,L)))}
+function calc(){const memo={},by={};S.vars.forEach(v=>by[v.name]=v);
+ function get(n,stack){const v=by[n];if(!v)throw Error('Undefined variable: '+n);if(stack.includes(n))throw Error('Circular: '+[...stack,n].join(' → '));
+  if(memo[n])return memo[n];let r;
+  if(v.type==='calc'&&v.over!=null)r={v:v.over,c:new Set([v.cur])};else if(v.type==='input')r={v:sum(v.entries.map(e=>+e.amt||0)),c:new Set([v.cur])};
+  else{const c=new Set(),val=ev(parse(v.formula||''),k=>{const x=get(k,[...stack,n]);let val=x.v,cs=[...x.c];if(cs.length===1&&cs[0]!==S.cur&&S.rates&&S.rates[cs[0]]>0){val*=S.rates[cs[0]];cs=[S.cur]}cs.forEach(q=>c.add(q));return val});
+   if(!isFinite(val))throw Error('Result is not a number');if(c.size>1)throw Error('Mixed currencies ('+[...c].join(', ')+'): convert first');
+   r={v:val,c:c.size?c:new Set([v.cur])}}
+  return memo[n]=r}
+ const out={};S.vars.forEach(v=>{try{out[v.id]=get(v.name,[])}catch(e){out[v.id]={e:e.message}}});return out}
+/* ---------- state helpers ---------- */
+function mutate(fn){hist.push(JSON.stringify(R));if(hist.length>60)hist.shift();fut=[];fn();save();render()}
+function undo(){if(!hist.length)return;fut.push(JSON.stringify(R));setR(JSON.parse(hist.pop()));save();render()}
+function redoF(){if(!fut.length)return;hist.push(JSON.stringify(R));setR(JSON.parse(fut.pop()));save();render()}
+const vById=id=>S.vars.find(v=>v.id===id);
+function fmt(n,c){try{return new Intl.NumberFormat(undefined,{style:'currency',currency:c,maximumFractionDigits:2}).format(n)}catch(e){return n+' '+c}}
+function show(r,v){return r.e?`<span class=err>${esc(r.e)}</span>`:fmt(r.v,[...r.c][0]||v.cur)}
+/* ---------- actions ---------- */
+function addVar(){const name=$('vn').value.trim(),type=$('vt').value,cur=$('vc').value,formula=$('vf').value.trim();
+ if(!/^[A-Za-z_]\w*$/.test(name))return flash('Names use letters, numbers and _, and cannot start with a number.');
+ if(S.vars.some(v=>v.name===name))return flash('A variable named '+name+' already exists.');
+ const nv={id:uid(),name,type,cur,cat:$('vk').value,ico:$('vi').value.trim(),color:$('vcl').value,formula:type==='calc'?formula:'',entries:[]};
+ const bak=JSON.stringify(R);mutate(()=>S.vars.push(nv));
+ if(type==='calc'){const r=calc()[nv.id];if(r.e){setR(JSON.parse(bak));hist.pop();save();render();flash(r.e)}}}
+function setF(id,f){const bak=JSON.stringify(R);mutate(()=>vById(id).formula=f);const r=calc()[id];if(r.e){setR(JSON.parse(bak));hist.pop();save();render();flash(r.e)}}
+function setType(id,t){mutate(()=>{const v=vById(id);v.type=t;if(t==='calc'&&!v.formula)v.formula='0'})}
+function rename(id,nn){nn=nn.trim();if(!/^[A-Za-z_]\w*$/.test(nn)||S.vars.some(v=>v.name===nn))return flash('Invalid or duplicate name.');
+ mutate(()=>{const v=vById(id),re=new RegExp('\\b'+v.name+'\\b','g');S.vars.forEach(x=>{if(x.type==='calc')x.formula=x.formula.replace(re,nn)});v.name=nn})}
+function delVar(id){const users=usedBy(vById(id));mutate(()=>{S.vars=S.vars.filter(v=>v.id!==id);S.cols=S.cols.filter(c=>c.vid!==id);S.dash=S.dash.filter(d=>d!==id)});if(users.length)flash('Removed. Still referenced by '+users.join(', ')+'. Undo to restore.')}
+const usedBy=v=>S.vars.filter(x=>x.type==='calc'&&new RegExp('\\b'+v.name+'\\b').test(x.formula)).map(x=>x.name);
+function togDash(id){mutate(()=>{S.dash=S.dash.includes(id)?S.dash.filter(d=>d!==id):[...S.dash,id]})}
+function addE(){const v=vById(selV);if(!v)return;const amt=parseFloat($('ea').value);if(isNaN(amt))return flash('Enter an amount.');
+ mutate(()=>v.entries.push({id:uid(),desc:$('ed').value.trim(),amt,date:$('edt').value,cat:$('ec').value.trim(),tags:$('et').value.trim(),note:$('en').value.trim()}))}
+function setE(vid,eid,k,val){mutate(()=>{const e=vById(vid).entries.find(x=>x.id===eid);e[k]=k==='amt'?(parseFloat(val)||0):val})}
+function delE(vid,eid){mutate(()=>{const v=vById(vid);v.entries=v.entries.filter(e=>e.id!==eid)})}
+function addCol(){const id=$('cs').value;if(id)mutate(()=>S.cols.push({id:uid(),vid:id}))}
+function rmCol(id){mutate(()=>S.cols=S.cols.filter(c=>c.id!==id))}
+function mvCol(id,d){mutate(()=>{const i=S.cols.findIndex(c=>c.id===id),j=i+d;if(j<0||j>=S.cols.length)return;[S.cols[i],S.cols[j]]=[S.cols[j],S.cols[i]]})}
+function impB(){try{const o=migrate(JSON.parse($('bk').value));mutate(()=>{R=o;S=cur()})}catch(e){flash('That is not a valid backup.')}}
+function flash(m){msg=m;render()}
+const THL=[['system','System'],['light','Light'],['dark','Dark'],['latte','Catppuccin Latte'],['mocha','Catppuccin Mocha'],['dracula','Dracula'],['nord','Nord'],['gruvbox','Gruvbox']];
+const TH={latte:{bg:'#eff1f5',sf:'#e6e9ef',ct:'#ccd0da',tx:'#4c4f69',mut:'#6c6f85',pr:'#8839ef',on:'#ffffff',er:'#d20f39',ln:'#bcc0cc',d:0},mocha:{bg:'#1e1e2e',sf:'#313244',ct:'#45475a',tx:'#cdd6f4',mut:'#a6adc8',pr:'#cba6f7',on:'#1e1e2e',er:'#f38ba8',ln:'#585b70',d:1},dracula:{bg:'#282a36',sf:'#343746',ct:'#44475a',tx:'#f8f8f2',mut:'#a9afc9',pr:'#bd93f9',on:'#282a36',er:'#ff5555',ln:'#4d5066',d:1},nord:{bg:'#2e3440',sf:'#3b4252',ct:'#434c5e',tx:'#eceff4',mut:'#aab3c5',pr:'#88c0d0',on:'#2e3440',er:'#bf616a',ln:'#4c566a',d:1},gruvbox:{bg:'#282828',sf:'#3c3836',ct:'#504945',tx:'#ebdbb2',mut:'#a89984',pr:'#fabd2f',on:'#282828',er:'#fb4934',ln:'#665c54',d:1}};
+const lum=h=>{const n=parseInt(h.slice(1),16);return(.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))/255};
+function applyTheme(){const r=document.documentElement,t=TH[R.theme];['bg','sf','ct','tx','mut','pr','on','er','ln'].forEach(k=>r.style.removeProperty('--'+k));
+ if(t){for(const k in t)if(k!=='d')r.style.setProperty('--'+k,t[k]);r.setAttribute('data-theme',t.d?'dark':'light')}else if(R.theme==='system')r.removeAttribute('data-theme');else r.setAttribute('data-theme',R.theme);
+ if(R.accent){r.style.setProperty('--pr',R.accent);r.style.setProperty('--on',lum(R.accent)>.55?'#000':'#fff')}}
+function setTheme(t){R.theme=t;save();render()}
+function setAccent(c){R.accent=c;save();render()}
+const DEFCAT=['Income','Expenses','Savings','Assets','Liabilities','Investments','Other'];
+const cats=()=>[...DEFCAT,...(S.cats||[])];
+const catOpts=sel=>cats().map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('');
+function setDV(x){R.dview=x;save();render()}
+function dchart(o){const vs=S.dash.map(vById).filter(v=>v&&o[v.id]&&!o[v.id].e);if(vs.length<2)return'';const cu=[...o[vs[0].id].c][0],xs=vs.filter(v=>[...o[v.id].c][0]===cu);if(xs.length<2)return'';const mx=Math.max(...xs.map(v=>Math.abs(o[v.id].v)))||1;
+ return`<div class=card><div class=mut>Compare (${cu})</div>`+xs.map(v=>`<div style="margin-top:8px"><div class=mut>${esc(v.name)}</div><div style="height:12px;border-radius:6px;background:var(--ct)"><div style="height:12px;border-radius:6px;width:${Math.max(2,Math.abs(o[v.id].v)/mx*100)}%;background:${v.color||'var(--pr)'}"></div></div></div>`).join('')+'</div>'}
+function cpB(){const t=$('bk');t.select();try{navigator.clipboard.writeText(t.value).then(()=>flash('Backup copied.'),()=>{document.execCommand('copy');flash('Backup copied.')})}catch(e){flash('Select the text and copy it manually.')}}
+function setDG(x){R.dgroup=x;save();render()}
+const srt=(a,b)=>{const s=flt.s||'dd';return s==='da'?(a.date||'').localeCompare(b.date||''):s==='ad'?b.amt-a.amt:s==='aa'?a.amt-b.amt:(b.date||'').localeCompare(a.date||'')};
+function setV(id,k,val){mutate(()=>{vById(id)[k]=val})}
+function addCat(){const n=$('cn').value.trim();if(!n||cats().includes(n))return flash('Enter a new category name.');mutate(()=>{S.cats=[...(S.cats||[]),n]})}
+function delCat(n){mutate(()=>{S.cats=(S.cats||[]).filter(c=>c!==n);S.vars.forEach(v=>{if(v.cat===n)v.cat=''})})}
+function catUI(){return`<div class=card><div class=mut>Categories (defaults plus your own)</div><div class=row>${DEFCAT.map(c=>`<span class=tag>${c}</span>`).join('')}${(S.cats||[]).map(c=>`<span class=tag>${esc(c)} <button class=x onclick="delCat('${esc(c)}')">×</button></span>`).join('')}</div><div class=row><input id=cn placeholder="New category"><button class=p onclick="addCat()">Add</button></div></div>`}
+function dash(o,ids){const vs=(ids||S.dash).map(vById).filter(Boolean);if(!vs.length)return'<div class=card>Nothing here yet. Create variables, then tick <b>Show on dashboard</b>.</div>';
+ const lv=R.dview==='list',tag=v=>v.type==='input'?'Entered':v.over!=null?'Manual override':'Calculated',bc=v=>`border-left:6px solid ${v.color||'var(--pr)'}`;
+ const sel=`<div class=row><select style="flex:0 1 150px" onchange="setDV(this.value)"><option value=grid ${lv?'':'selected'}>Grid view</option><option value=list ${lv?'selected':''}>List view</option></select><label class=mut style="display:flex;gap:6px;align-items:center"><input type=checkbox ${R.dgroup?'checked':''} onchange="setDG(this.checked)"> Group by category</label></div>`;
+ if(R.dgroup&&!ids){const g={};vs.forEach(v=>{const k=v.cat||'Uncategorized';(g[k]=g[k]||[]).push(v.id)});return sel+Object.entries(g).map(([k,i])=>`<div class=mut style="margin:12px 4px 6px">${esc(k)}</div>`+dash(o,i)).join('')}
+ return (ids?'':sel)+(lv?vs.map(v=>`<div class=card style="${bc(v)};display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div>${esc(v.ico||'')} ${esc(v.name)}</div><span class=tag>${tag(v)}</span></div><div class=big style="margin:0;font-size:18px;text-align:right">${show(o[v.id],v)}</div></div>`).join(''):'<div class=grid>'+vs.map(v=>`<div class=card style="${bc(v)}"><div class=mut>${esc(v.ico||'')} ${esc(v.name)}</div><div class=big>${show(o[v.id],v)}</div><span class=tag>${tag(v)}</span></div>`).join('')+'</div>')}
+function resCol(id,d){mutate(()=>{const c=S.cols.find(x=>x.id===id);c.w=Math.max(80,(c.w||140)+d)})}
+function setOver(id,v){mutate(()=>{vById(id).over=v===''||isNaN(parseFloat(v))?null:parseFloat(v)})}
+const IC={dash:'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',sheet:'M10 10.02h5V21h-5zM17 21h3c1.1 0 2-.9 2-2v-9h-5v11zm3-18H5c-1.1 0-2 .9-2 2v3h19V5c0-1.1-.9-2-2-2zM3 19c0 1.1.9 2 2 2h3V10H3v9z',vars:'M18 4H6v2l6.5 6L6 18v2h12v-3h-7l5-5-5-5h7z',ent:'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',set:'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'};
+function setRate(c,v){mutate(()=>{S.rates=S.rates||{};S.rates[c]=parseFloat(v)||0})}
+function ins(t){if(t==='')return;const f=$('vf');f.hidden=false;$('vt').value='calc';f.value=(f.value+' '+t).replace(/\s+/g,' ').trimStart();f.focus()}
+function bld(){const c=t=>`<button onclick="ins('${t}')">${t}</button>`;return S.vars.map(v=>c(v.name)).join('')+['+','-','*','/','%','(',')',','].map(c).join('')+['SUM(','AVERAGE(','MIN(','MAX(','COUNT(','ABS(','ROUND(','IF(','AND(','OR('].map(c).join('')+`<input id=bn type=number step=any placeholder=Number style="flex:0 1 90px"><button onclick="ins($('bn').value)">Add</button><button onclick="$('vf').value=''">Clear</button>`}
+let vk2='',vq='',flt={m:'',q:''};const fOK=e=>(!flt.m||(e.date||'').startsWith(flt.m))&&(!flt.q||((e.desc||'')+' '+(e.cat||'')+' '+(e.tags||'')).toLowerCase().includes(flt.q.toLowerCase()));
+function filtUI(){return`<div class=row><input type=month value="${flt.m}" onchange="flt.m=this.value;render()"><input placeholder="Search description or category" value="${esc(flt.q)}" onchange="flt.q=this.value;render()"><select style="flex:0 1 150px" onchange="flt.s=this.value;render()">${[['dd','Newest first'],['da','Oldest first'],['ad','Largest first'],['aa','Smallest first']].map(x=>`<option value=${x[0]} ${(flt.s||'dd')===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select><button onclick="flt={m:'',q:''};render()">Clear</button></div>`}
+function sumUI(v){const g=k=>{const m={};v.entries.forEach(e=>{const key=(e.date||'No date').slice(0,k);m[key]=(m[key]||0)+e.amt});return Object.entries(m).sort().reverse().slice(0,12)};
+ const L=a=>a.map(([k,t])=>`<div class=row><span style="flex:1">${esc(k)}</span><b>${fmt(t,v.cur)}</b></div>`).join('')||'<div class=mut>No entries</div>';
+ return`<div class=card><div class=mut>By month</div>${L(g(7))}</div><div class=card><div class=mut>By year</div>${L(g(4))}</div>`}
+function accentUI(){return`<div class=card><div class=mut>Accent color</div><div class=row><input type=color value="${R.accent||'#1b6b4a'}" onchange="setAccent(this.value)"><button onclick="setAccent('')">Use theme color</button></div></div>`}
+function rateUI(){const b=S.cur;return`<div class=card><div class=mut>Exchange rates into ${b}. With a rate set, other currencies convert to ${b} inside formulas. Without one, mixing them shows an error.</div>${CUR.filter(c=>c!==b).map(c=>`<div class=row><span style="width:80px">1 ${c} =</span><input type=number step=any value="${S.rates&&S.rates[c]||''}" placeholder="${b}" onchange="setRate('${c}',this.value)"></div>`).join('')}</div>`}
+function reset(){hist=[];fut=[];selV='';save();render()}
+function swWS(id){R.active=id;S=cur();reset()}
+function addWS(){const n=$('wn').value.trim();if(!n)return flash('Name the workspace first.');const w=newWS(n);R.ws.push(w);R.active=w.id;S=w;reset()}
+function renWS(id,n){n=n.trim();if(!n)return render();R.ws.find(w=>w.id===id).name=n;save();render()}
+function delWS(id){if(R.ws.length<2)return flash('Keep at least one workspace.');if(pd!==id){pd=id;return flash('Tap Delete again to remove this workspace and all its data.')}pd='';R.ws=R.ws.filter(w=>w.id!==id);if(R.active===id)R.active=R.ws[0].id;S=cur();reset()}
+/* ---------- views ---------- */
+function dashOld(o){if(!S.dash.length)return'<div class=card>Nothing here yet. Create variables, then tick <b>Show on dashboard</b>.</div>';
+ return'<div class=grid>'+S.dash.map(vById).filter(Boolean).map(v=>`<div class=card><div class=mut>${esc(v.name)}</div><div class=big>${show(o[v.id],v)}</div><span class=tag>${v.type==='input'?'Entered':v.over!=null?'Manual override':'Calculated'}</span></div>`).join('')+'</div>'}
+function sheet(o){const cols=S.cols.map(c=>({c,v:vById(c.vid)})).filter(x=>x.v);const free=S.vars.filter(v=>!S.cols.some(c=>c.vid===v.id));
+ const n=Math.max(0,...cols.map(x=>x.v.type==='input'?x.v.entries.length:0));
+ let h='<div class=row><select id=cs>'+free.map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join('')+'</select><button class=p onclick="addCol()" '+(free.length?'':'disabled')+'>Add column</button></div>';
+ if(!cols.length)return h+'<div class=card>Add a column and connect it to a variable. Removing a column never deletes the variable.</div>';
+ h+='<div class=sc><table><tr>'+cols.map(x=>`<th style="min-width:${x.c.w||140}px">${esc(x.v.name)} <button class=x onclick="resCol('${x.c.id}',-30)">−</button><button class=x onclick="resCol('${x.c.id}',30)">+</button><button class=x onclick="mvCol('${x.c.id}',-1)">‹</button><button class=x onclick="mvCol('${x.c.id}',1)">›</button><button class=x onclick="rmCol('${x.c.id}')">×</button></th>`).join('')+'</tr>';
+ for(let i=0;i<n;i++)h+='<tr>'+cols.map(x=>{const e=x.v.type==='input'&&x.v.entries[i];return`<td>${e?esc(e.desc||'Entry')+' = '+fmt(e.amt,x.v.cur):''}</td>`}).join('')+'</tr>';
+ return h+'<tr>'+cols.map(x=>`<td class=t>${show(o[x.v.id],x.v)}</td>`).join('')+'</tr></table></div>'}
+function vars(o){let h=`<div class=card><div class=row><input id=vn placeholder="Name, e.g. Money_Added"><select id=vt onchange="$('vf').hidden=this.value!=='calc'"><option value=input>Input</option><option value=calc>Calculated</option></select><select id=vc>${CUR.map(c=>`<option ${c===S.cur?'selected':''}>${c}</option>`).join('')}</select></div>
+ <div class=row><select id=vk>${catOpts('')}</select><input id=vi placeholder=Icon style="flex:0 1 70px"><input id=vcl type=color value="#1b6b4a" style="flex:0 1 60px;padding:2px"></div>
+ <div class=row><input id=vf hidden placeholder="Formula, e.g. Money_Added - Money_Spent"><button class=p onclick="addVar()">Create variable</button></div>
+ <div class=mut>Formula builder: tap to insert. Percent works as 20%, modulo as a % b.</div><div class=row>${bld()}</div></div>`;
+ if(!S.vars.length)return h+'<div class=card>No variables yet. Create an input variable to start entering data.</div>';
+ return h+`<div class=row><input placeholder="Search variables" value="${esc(vq)}" onchange="vq=this.value;render()"><select style="flex:0 1 150px" onchange="vk2=this.value;render()"><option value="">All categories</option>${cats().map(c=>`<option ${c===vk2?'selected':''}>${esc(c)}</option>`).join('')}</select></div>`+S.vars.filter(v=>v.name.toLowerCase().includes(vq.toLowerCase())&&(!vk2||v.cat===vk2)).map(v=>{const u=usedBy(v),r=o[v.id];return`<div class=card><div class=row><input value="${esc(v.name)}" onchange="rename('${v.id}',this.value)"><select onchange="setType('${v.id}',this.value)"><option value=input ${v.type==='input'?'selected':''}>Input</option><option value=calc ${v.type==='calc'?'selected':''}>Calculated</option></select><button class=x onclick="delVar('${v.id}')">Delete</button></div>
+ <div class=row><select onchange="setV('${v.id}','cat',this.value)"><option value="">No category</option>${catOpts(v.cat)}</select><input value="${esc(v.ico||'')}" placeholder=Icon style="flex:0 1 70px" onchange="setV('${v.id}','ico',this.value)"><input type=color value="${v.color||'#1b6b4a'}" style="flex:0 1 60px;padding:2px" onchange="setV('${v.id}','color',this.value)"></div><div class=big>${show(r,v)}</div>${v.type==='calc'?`<div class=row><input value="${esc(v.formula)}" onchange="setF('${v.id}',this.value)"><input type=number step=any style="flex:0 1 110px" placeholder=Override value="${v.over??''}" onchange="setOver('${v.id}',this.value)"></div>`:`<div class=mut>${v.entries.length} entries in ${v.cur}</div>`}
+ <div class=mut>${u.length?'Used by: '+esc(u.join(', ')):'Not used by other variables'}</div>
+ <label class=mut><input type=checkbox ${S.dash.includes(v.id)?'checked':''} onchange="togDash('${v.id}')"> Show on dashboard</label></div>`}).join('')}
+function entries(o){const ins=S.vars.filter(v=>v.type==='input');if(!ins.length)return'<div class=card>Create an input variable first, then add entries to it here.</div>';
+ if(!vById(selV)||vById(selV).type!=='input')selV=ins[0].id;const v=vById(selV);
+ let h=`<div class=row><select onchange="selV=this.value;render()">${ins.map(x=>`<option value="${x.id}" ${x.id===selV?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
+ <div class=card><div class=row><input id=ed placeholder=Description><input id=ea type=number step=any placeholder="Amount (${v.cur})"></div><div class=row><input id=edt type=date value="${new Date().toISOString().slice(0,10)}"><input id=ec placeholder=Category><input id=et placeholder="Tags (comma separated)"></div><div class=row><input id=en placeholder=Note><button class=p onclick="addE()">Add entry</button></div></div>
+ <div class=card><div class=mut>Total</div><div class=big>${show(o[v.id],v)}</div></div>`+sumUI(v)+filtUI();
+ return h+v.entries.filter(fOK).sort(srt).map(e=>`<div class=card><div class=row><input value="${esc(e.desc)}" placeholder=Description onchange="setE('${v.id}','${e.id}','desc',this.value)"><input type=number step=any value="${e.amt}" onchange="setE('${v.id}','${e.id}','amt',this.value)"><button class=x onclick="delE('${v.id}','${e.id}')">Delete</button></div><div class=row><input type=date value="${e.date||''}" onchange="setE('${v.id}','${e.id}','date',this.value)"><input placeholder=Category value="${esc(e.cat)}" onchange="setE('${v.id}','${e.id}','cat',this.value)"><input placeholder=Tags value="${esc(e.tags)}" onchange="setE('${v.id}','${e.id}','tags',this.value)"><input placeholder=Note value="${esc(e.note)}" onchange="setE('${v.id}','${e.id}','note',this.value)"></div></div>`).join('')}
+function appear(){return`<div class=card><div class=mut>Theme</div><div class=row>${THL.map(t=>`<button class="${R.theme===t[0]?'p':''}" onclick="setTheme('${t[0]}')">${t[1]}</button>`).join('')}</div></div>`}
+function wsUI(){return accentUI()+`<div class=card><div class=mut>Workspaces: each has its own variables, sheet, dashboard and entries</div>${R.ws.map(w=>`<div class=row><input value="${esc(w.name)}" onchange="renWS('${w.id}',this.value)"><button class="${w.id===R.active?'p':''}" onclick="swWS('${w.id}')">${w.id===R.active?'Active':'Open'}</button><button class=x onclick="delWS('${w.id}')">Delete</button></div>`).join('')}<div class=row><input id=wn placeholder="New workspace name"><button class=p onclick="addWS()">Add workspace</button></div></div>`}
+function settings(){return appear()+wsUI()+rateUI()+catUI()+`<div class=card><div class=mut>Default currency for new variables</div><div class=row><select onchange="mutate(()=>S.cur=this.value)">${CUR.map(c=>`<option ${c===S.cur?'selected':''}>${c}</option>`).join('')}</select></div>
+ <div class=mut>Variables in different currencies are never added silently; a mixed formula shows an error.</div></div>
+ <div class=card><div class=mut>Backup (copy this JSON, or paste one and import)</div><textarea id=bk>${esc(JSON.stringify(R,null,1))}</textarea><div class=row><button class=p onclick="impB()">Import backup</button><button onclick="cpB()">Copy backup</button></div></div>`}
+const TABS=[['dash','Dashboard'],['sheet','Sheet'],['vars','Variables'],['ent','Entries'],['set','Settings']];
+function render(){const o=calc();$('ttl').textContent=TABS.find(t=>t[0]===tab)[1]+' · '+S.name;applyTheme();
+ $('app').innerHTML={dash:o=>dash(o)+dchart(o),sheet,vars,ent:entries,set:settings}[tab](o);
+ $('nav').innerHTML=TABS.map(t=>`<button class="${t[0]===tab?'on':''}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24" width=22 height=22 fill=currentColor><path d="${IC[t[0]]}"/></svg>${t[1]}</button>`).join('');
+ $('bu').disabled=!hist.length;$('br').disabled=!fut.length;
+ const T=$('toast');const m=msg;msg='';T.hidden=!m;T.textContent=m;if(m){clearTimeout(window._t);window._t=setTimeout(()=>{T.hidden=true},4500)}}
+setR(migrate({}));load().then(s=>{if(s){try{setR(migrate(JSON.parse(s)))}catch(e){}}render()});render();
+</script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script></body></html>
